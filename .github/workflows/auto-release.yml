@@ -1,0 +1,61 @@
+name: Update Simple Icons and deploy
+on: workflow_dispatch
+
+concurrency:
+  group: auto-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.update.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Update simple-icons to the latest npm release
+        id: update
+        run: |
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund simple-icons@latest
+          if ! git diff --quiet -- package.json; then
+            version=$(node -p "require('./package-lock.json').packages['node_modules/simple-icons'].version")
+            echo "version=$version" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Check and test the updated dependency
+        if: steps.update.outputs.version != ''
+        run: |
+          npm ci
+          npm run check
+          npm run test:coverage
+      - name: Push the dependency update
+        if: steps.update.outputs.version != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.update.outputs.version }}
+        run: |
+          gh auth setup-git
+          git config user.name 'simple-icons[bot]'
+          git config user.email 'simple-icons[bot]@users.noreply.github.com'
+          git add package.json package-lock.json
+          git commit -m "Bump simple-icons@$VERSION"
+          git push origin HEAD:main
+
+  deploy:
+    needs: release
+    if: needs.release.outputs.version != ''
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Trigger deployment to Fly
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run deploy.yml --repo "$GITHUB_REPOSITORY" --ref main
