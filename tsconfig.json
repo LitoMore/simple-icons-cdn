@@ -11,5 +11,5 @@
 		"skipLibCheck": true,
 		"types": ["node"]
 	},
-	"include": ["source/**/*.ts", "test/**/*.ts"]
+	"include": [".github/scripts/**/*.ts", "source/**/*.ts", "test/**/*.ts"]
 }

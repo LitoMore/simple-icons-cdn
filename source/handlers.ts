@@ -1,4 +1,4 @@
-import {getIconSvg, getSimpleIcon} from './icon.ts';
+import {getIconSvg, getSimpleIcon, normalizeIconSlug} from './icon.ts';
 import {
 	formatBytes,
 	formatCount,
@@ -107,25 +107,24 @@ export const iconHandler: Handler = (request, parameters) => {
 	const color = parameters?.pathname.groups.color;
 	const darkModeColor = parameters?.pathname.groups.darkModeColor;
 	const icon = getSimpleIcon(iconSlug);
+	// Tag cached 404s too, so a newly added icon can replace them.
+	const slug = icon?.slug ?? normalizeIconSlug(iconSlug ?? '');
+	const headers = new Headers({
+		'Access-Control-Allow-Origin': '*',
+		'Cache-Control': cacheForSevenDaysHeader,
+	});
+	if (/^[0-9_a-z]{1,200}$/v.test(slug)) {
+		headers.set('Cache-Tag', `simple-icons-cdn-${slug}`);
+	}
+
 	if (icon) {
 		const isHeadRequestMethod = request.method === 'HEAD';
 		const iconSvg = getIconSvg(icon, {
 			color, darkModeColor, viewbox, size,
 		});
-		return new Response(isHeadRequestMethod ? null : iconSvg, {
-			headers: {
-				'Access-Control-Allow-Origin': '*',
-				'Cache-Control': cacheForSevenDaysHeader,
-				'Content-Type': 'image/svg+xml',
-			},
-		});
+		headers.set('Content-Type', 'image/svg+xml');
+		return new Response(isHeadRequestMethod ? null : iconSvg, {headers});
 	}
 
-	return new Response(null, {
-		headers: {
-			'Access-Control-Allow-Origin': '*',
-			'Cache-Control': cacheForSevenDaysHeader,
-		},
-		status: 404,
-	});
+	return new Response(null, {headers, status: 404});
 };

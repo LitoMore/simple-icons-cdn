@@ -7,16 +7,17 @@ import {normalizeColor} from './utils.ts';
 
 const icons = new Map(Object.entries(simpleIcons));
 
+export const normalizeIconSlug = (slug: string) => slug
+	.toLowerCase()
+	.replaceAll(/[ +]/gv, 'plus')
+	.replaceAll('.', 'dot');
+
 export const getSimpleIcon = (slug?: string) => {
 	if (slug === undefined || slug.length === 0) {
 		return null;
 	}
 
-	const normalizedSlug = slug
-		.toLowerCase()
-		.replaceAll(/[ +]/gv, 'plus')
-		.replaceAll('.', 'dot');
-
+	const normalizedSlug = normalizeIconSlug(slug);
 	const iconKey = 'si' + normalizedSlug.charAt(0).toUpperCase()
 		+ normalizedSlug.slice(1) as keyof typeof simpleIcons;
 

@@ -6,67 +6,58 @@ on:
     branches:
       - main
     paths:
-      - package.json
+      - package-lock.json
 
 jobs:
-  deploy:
+  check-version:
     runs-on: ubuntu-latest
-
+    outputs:
+      deploy: ${{ steps.check.outputs.deploy }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-
-      - name: Check simple-icons version
-        id: simple_icons
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Check locked simple-icons version
+        id: check
         env:
           BEFORE_SHA: ${{ github.event.before }}
-        run: |
-          node <<'EOF'
-          const { execFileSync } = require('node:child_process');
-          const { readFileSync, appendFileSync } = require('node:fs');
+        run: node .github/scripts/deploy.ts check-version
 
-          const beforeSha = process.env.BEFORE_SHA;
-          const outputPath = process.env.GITHUB_OUTPUT;
-          const zeroSha = /^0{40}$/;
+  deploy:
+    needs: check-version
+    if: needs.check-version.outputs.deploy == 'true'
+    concurrency:
+      group: fly-production-deploy
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
 
-          const getSimpleIconsVersion = (content) => {
-            return JSON.parse(content).dependencies?.['simple-icons'] ?? null;
-          };
-
-          const currentVersion = getSimpleIconsVersion(readFileSync('package.json', 'utf8'));
-          let previousVersion = null;
-
-          if (beforeSha && !zeroSha.test(beforeSha)) {
-            try {
-              previousVersion = getSimpleIconsVersion(
-                execFileSync('git', ['show', `${beforeSha}:package.json`], {
-                  encoding: 'utf8',
-                }),
-              );
-            } catch {
-              previousVersion = null;
-            }
-          }
-
-          const changed = previousVersion !== null &&
-            currentVersion !== null &&
-            previousVersion !== currentVersion;
-
-          appendFileSync(outputPath, `changed=${changed}\n`);
-          appendFileSync(outputPath, `previous=${previousVersion ?? ''}\n`);
-          appendFileSync(outputPath, `current=${currentVersion ?? ''}\n`);
-
-          console.log(`Previous simple-icons version: ${previousVersion || '(missing)'}`);
-          console.log(`Current simple-icons version: ${currentVersion || '(missing)'}`);
-          console.log(`Version changed: ${changed}`);
-          EOF
+      - name: Identify changed icons
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/scripts/deploy.ts identify-changes
 
       - uses: superfly/flyctl-actions/setup-flyctl@master
-        if: ${{ github.event_name == 'workflow_dispatch' || steps.simple_icons.outputs.changed == 'true' }}
 
       - name: Deploy to Fly
-        if: ${{ github.event_name == 'workflow_dispatch' || steps.simple_icons.outputs.changed == 'true' }}
         run: flyctl deploy --remote-only
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_DEPLOY_TOKEN }}
+
+      - name: Purge changed icons from Cloudflare
+        env:
+          CLOUDFLARE_ZONE_ID: ${{ vars.CLOUDFLARE_ZONE_ID }}
+          CLOUDFLARE_CACHE_PURGE_TOKEN: ${{ secrets.CLOUDFLARE_CACHE_PURGE_TOKEN }}
+        run: node .github/scripts/deploy.ts purge
