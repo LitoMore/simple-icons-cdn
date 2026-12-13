@@ -7,8 +7,31 @@ import {
 import os from 'node:os';
 import path from 'node:path';
 import {test, type TestContext} from 'node:test';
-import {compareIcons, readIconHashes} from '../.github/scripts/deploy.ts';
+import {compareIcons, deploymentCommits, readIconHashes} from '../.github/scripts/deploy.ts';
 import app from '../source/app.ts';
+
+await test('use the most recent actual Fly deployment and successful purge as the baseline', (t: TestContext) => {
+	const deployment = (headSha: string, completedAt: string, purgeConclusion: string) => ({
+		headSha,
+		jobs: [{
+			steps: [
+				{name: 'Deploy to Fly', conclusion: 'success', completedAt},
+				{name: 'Purge changed icons from Cloudflare', conclusion: purgeConclusion},
+			],
+		}],
+	});
+	// The July run's record was updated in December, after the actual 16.40.0 deployment.
+	const old = {...deployment('5d815325e', '2026-07-05T06:15:36Z', 'skipped'), updatedAt: '2026-12-08T06:54:47Z'};
+	const baseline = deployment('cecd86c68', '2026-12-06T10:50:06Z', 'success');
+	const interrupted = deployment('bf4c26c3b', '2026-12-13T01:40:35Z', 'failure');
+	const skipped = {
+		headSha: 'not-deployed',
+		jobs: [{steps: [{name: 'Deploy to Fly', conclusion: 'skipped'}]}],
+	};
+	t.assert.deepStrictEqual(deploymentCommits([old, skipped, baseline]), ['cecd86c68']);
+	t.assert.deepStrictEqual(deploymentCommits([old, baseline, interrupted]), ['bf4c26c3b', 'cecd86c68']);
+	t.assert.throws(() => deploymentCommits([old, interrupted]), /Could not find a successful Fly deployment/v);
+});
 
 await test('compare published SVG and metadata without loading package code', (t: TestContext) => {
 	const directory = mkdtempSync(path.join(os.tmpdir(), 'icon-diff-'));

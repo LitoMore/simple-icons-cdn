@@ -1,4 +1,4 @@
-import {execFileSync} from 'node:child_process';
+import {execFile, execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {
 	appendFileSync,
@@ -66,11 +66,59 @@ function checkVersion() {
 	appendFileSync(requiredEnv('GITHUB_OUTPUT'), `deploy=${shouldDeploy}\n`);
 }
 
-type WorkflowRun = {databaseId: number; headSha: string; updatedAt: string; conclusion: string};
-type WorkflowStep = {name: string; conclusion: string};
+type WorkflowRun = {databaseId: number; headSha: string};
+type WorkflowStep = {name: string; conclusion: string; completedAt?: string; startedAt?: string};
+type WorkflowJob = {steps?: WorkflowStep[]};
+type DeploymentRun = {headSha: string; jobs: WorkflowJob[]};
 
-function deployedVersions() {
-	const versions = new Set<string>();
+export function deploymentCommits(runs: DeploymentRun[]) {
+	const attempts = runs.flatMap(({headSha, jobs}) => jobs.flatMap(({steps = []}) => {
+		const deploy = steps.find(step => step.name === 'Deploy to Fly');
+		if (!deploy || !['success', 'failure', 'cancelled'].includes(deploy.conclusion)) {
+			return [];
+		}
+
+		const completedAt = Date.parse(deploy.completedAt ?? '');
+		if (!(completedAt > 0)) {
+			if (deploy.conclusion === 'cancelled' && !(Date.parse(deploy.startedAt ?? '') > 0)) {
+				return [];
+			}
+
+			throw new Error(`Missing Fly deployment completion time for ${headSha}`);
+		}
+
+		const purge = steps.find(step => step.name === 'Purge changed icons from Cloudflare');
+		return [{headSha, completedAt, purged: deploy.conclusion === 'success' && purge?.conclusion === 'success'}];
+	}));
+	// GitHub can update old run records long after the actual deployment.
+	const history = attempts.toSorted((a, b) => a.completedAt === b.completedAt
+		? Number(a.purged) - Number(b.purged)
+		: b.completedAt - a.completedAt);
+	const baseline = history.findIndex(attempt => attempt.purged);
+	if (baseline === -1) {
+		throw new Error('Could not find a successful Fly deployment with a successful cache purge in recent workflow history.');
+	}
+
+	// An interrupted release may have served icons before its purge completed.
+	return history.slice(0, baseline + 1).map(attempt => attempt.headSha);
+}
+
+async function runJobs(id: number): Promise<WorkflowJob[]> {
+	const stdout = await new Promise<string>((resolve, reject) => {
+		execFile('gh', ['run', 'view', String(id), '--json', 'jobs'], {encoding: 'utf8'}, (error, output) => {
+			if (error) {
+				reject(new Error(error.message, {cause: error}));
+				return;
+			}
+
+			resolve(output);
+		});
+	});
+	const {jobs} = JSON.parse(stdout) as {jobs: WorkflowJob[]};
+	return jobs;
+}
+
+async function deployedVersions() {
 	const runs = JSON.parse(execFileSync('gh', [
 		'run',
 		'list',
@@ -81,25 +129,20 @@ function deployedVersions() {
 		'--limit',
 		'100',
 		'--json',
-		'databaseId,headSha,updatedAt,conclusion',
+		'databaseId,headSha',
 	], {encoding: 'utf8'})) as WorkflowRun[];
-	for (const run of runs.toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt))) {
-		const {jobs} = JSON.parse(execFileSync('gh', [
-			'run', 'view', String(run.databaseId), '--json', 'jobs',
-		], {encoding: 'utf8'})) as {jobs: Array<{steps?: WorkflowStep[]}>};
-		const deploy = jobs.flatMap(job => job.steps ?? []).find(step => step.name === 'Deploy to Fly');
-		if (!deploy || !['success', 'failure', 'cancelled'].includes(deploy.conclusion)) {
-			continue;
-		}
-
-		// An interrupted release may have served icons before its purge completed.
-		versions.add(lockedVersion(run.headSha));
-		if (deploy.conclusion === 'success' && run.conclusion === 'success') {
-			return versions;
-		}
+	const deployments: DeploymentRun[] = [];
+	for (let index = 0; index < runs.length; index += 8) {
+		// Limit concurrent GitHub requests while reading the deployment history.
+		// eslint-disable-next-line no-await-in-loop
+		const batch = await Promise.all(runs.slice(index, index + 8).map(async run => ({
+			headSha: run.headSha,
+			jobs: await runJobs(run.databaseId),
+		})));
+		deployments.push(...batch);
 	}
 
-	throw new Error('Could not find a successful Fly deployment in recent workflow history.');
+	return new Set(deploymentCommits(deployments).map(commit => lockedVersion(commit)));
 }
 
 function installCatalog(root: string, version: string) {
@@ -123,9 +166,9 @@ export function compareIcons(previous: Map<string, string>, current: Map<string,
 	return {added, modified, removed};
 }
 
-function identifyChanges() {
+async function identifyChanges() {
 	const target = lockedVersion();
-	const versions = deployedVersions();
+	const versions = await deployedVersions();
 	versions.delete(target);
 	const slugs = new Set<string>();
 	if (versions.size > 0) {
@@ -192,7 +235,7 @@ if (import.meta.main) {
 		}
 
 		case 'identify-changes': {
-			identifyChanges();
+			await identifyChanges();
 			break;
 		}
 
