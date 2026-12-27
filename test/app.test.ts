@@ -73,6 +73,7 @@ await test('listen message', (t: TestContext) => {
 		[
 			'Test URLs:',
 			'- http://0.0.0.0:8000/simpleicons',
+			'- http://0.0.0.0:8000/_traffic',
 			'- http://0.0.0.0:8000/_badge/requests',
 			'- http://0.0.0.0:8000/_badge/unique-visitors',
 			'- http://0.0.0.0:8000/_badge/data-served',

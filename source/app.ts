@@ -5,6 +5,7 @@ import {
 	homepageHandler,
 	iconHandler,
 	requestsBadgeHandler,
+	trafficHandler,
 	uniqueVisitorsBadgeHandler,
 	type Handler,
 } from './handlers.ts';
@@ -19,6 +20,11 @@ const routes: Array<{method: string[]; pattern: URLPattern; handler: Handler}> =
 		method: ['GET', 'HEAD'],
 		pattern: new URLPattern({pathname: '/favicon.ico'}),
 		handler: faviconHandler,
+	},
+	{
+		method: ['GET', 'HEAD'],
+		pattern: new URLPattern({pathname: '/_traffic'}),
+		handler: trafficHandler,
 	},
 	{
 		method: ['GET', 'HEAD'],
@@ -64,6 +70,7 @@ const app = {
 			[
 				'Test URLs:',
 				`- ${urlPrefix}/simpleicons`,
+				`- ${urlPrefix}/_traffic`,
 				`- ${badgeEndpoint}/requests`,
 				`- ${badgeEndpoint}/unique-visitors`,
 				`- ${badgeEndpoint}/data-served`,

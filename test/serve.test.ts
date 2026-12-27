@@ -194,7 +194,7 @@ await test('Node.js HTTP server', async (t: TestContext) => {
 		t.assert.strictEqual(recovered.status, 200);
 	});
 
-	await t.test('traffic badges read Node.js environment variables', async (t: TestContext) => {
+	await t.test('traffic and badges share the Cloudflare query and cache', async (t: TestContext) => {
 		t.mock.property(process, 'env', Object.fromEntries([
 			['CLOUDFLARE_SI_ACCOUNT_ID', 'account-id'],
 			['CLOUDFLARE_SI_API_TOKEN', 'api-token'],
@@ -206,6 +206,18 @@ await test('Node.js HTTP server', async (t: TestContext) => {
 		t.mock.method(globalThis, 'fetch', async () => {
 			throw new Error('Cloudflare unavailable');
 		});
+
+		const failure = await getResponse('/_traffic');
+		t.assert.strictEqual(failure.status, 503);
+		t.assert.strictEqual(failure.headers['cache-control'], 'no-store');
+		t.assert.strictEqual(failure.headers['content-type'], 'application/json');
+		t.assert.strictEqual(failure.headers['access-control-allow-origin'], '*');
+		t.assert.deepStrictEqual(JSON.parse(failure.body), {error: 'Traffic data unavailable'});
+
+		const failedHead = await getResponse('/_traffic', 'HEAD');
+		t.assert.strictEqual(failedHead.status, 503);
+		t.assert.strictEqual(failedHead.headers['cache-control'], 'no-store');
+		t.assert.strictEqual(failedHead.body, '');
 
 		const unavailable = await getResponse('/_badge/requests');
 		t.assert.strictEqual(unavailable.headers['cache-control'], 'no-store');
@@ -232,6 +244,22 @@ await test('Node.js HTTP server', async (t: TestContext) => {
 				},
 			});
 		});
+
+		const traffic = await getResponse('/_traffic');
+		t.assert.strictEqual(traffic.status, 200);
+		t.assert.strictEqual(traffic.headers['cache-control'], cacheForOneDayHeader);
+		t.assert.strictEqual(traffic.headers['content-type'], 'application/json');
+		t.assert.strictEqual(traffic.headers['access-control-allow-origin'], '*');
+		t.assert.deepStrictEqual(JSON.parse(traffic.body), {
+			requests: 700_000_000,
+			uniqueVisitors: 45_000_000,
+			dataServed: 9_000_000_000,
+		});
+
+		const trafficHead = await getResponse('/_traffic', 'HEAD');
+		t.assert.strictEqual(trafficHead.status, 200);
+		t.assert.strictEqual(trafficHead.headers['cache-control'], cacheForOneDayHeader);
+		t.assert.strictEqual(trafficHead.body, '');
 
 		await Promise.all(([
 			['requests', 'requests', '700 million/month'],

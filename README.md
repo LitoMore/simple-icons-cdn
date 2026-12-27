@@ -139,6 +139,22 @@ imgcat -u 'https://cdn.simpleicons.org/go?viewbox=auto&size=48'
 
 - [icons.ly](https://icons.ly/simpleicons)
 
+## Traffic
+
+`GET https://cdn.simpleicons.org/_traffic` returns numeric totals for the last 30 complete UTC days. A sample response is shown below.
+
+```json
+{
+  "requests": 700000000,
+  "uniqueVisitors": 45000000,
+  "dataServed": 9000000000
+}
+```
+
+`requests` and `dataServed` (in bytes) cover `cdn.simpleicons.org`. Cloudflare reports `uniqueVisitors` as unique IP addresses across the entire zone.
+
+The endpoint supports cross-origin requests and `HEAD`. Successful responses are cached for 24 hours. If traffic data is unavailable, the endpoint returns HTTP 503 with `{"error":"Traffic data unavailable"}` and disables caching.
+
 ## Related
 
 - [Simple Icons](https://github.com/simple-icons/simple-icons) - Icon provider of the CDN service

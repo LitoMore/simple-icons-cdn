@@ -41,11 +41,13 @@ export const faviconHandler: Handler = () => new Response(null, {
 	status: 204,
 });
 
-const createBadgeResponse = (
+const createTrafficResponse = (
 	request: Request,
-	body: string,
-	cacheControl: string,
-) => new Response(request.method === 'HEAD' ? null : body, {
+	body: Record<string, unknown>,
+	cacheControl = cacheForOneDayHeader,
+	status = 200,
+) => new Response(request.method === 'HEAD' ? null : JSON.stringify(body), {
+	status,
 	headers: {
 		'Access-Control-Allow-Origin': '*',
 		'Cache-Control': cacheControl,
@@ -53,34 +55,35 @@ const createBadgeResponse = (
 	},
 });
 
+export const trafficHandler: Handler = async request => {
+	try {
+		return createTrafficResponse(request, await lastOneMonthTraffic());
+	} catch (error) {
+		console.error('Failed to load traffic:', error);
+		return createTrafficResponse(request, {error: 'Traffic data unavailable'}, 'no-store', 503);
+	}
+};
+
 const createTrafficBadgeHandler = (
 	label: string,
 	formatMessage: (traffic: Traffic) => string,
 ): Handler => async request => {
 	try {
 		const traffic = await lastOneMonthTraffic();
-		return createBadgeResponse(
-			request,
-			JSON.stringify({
-				schemaVersion: 1,
-				label,
-				message: formatMessage(traffic),
-				color: 'blue',
-			}),
-			cacheForOneDayHeader,
-		);
+		return createTrafficResponse(request, {
+			schemaVersion: 1,
+			label,
+			message: formatMessage(traffic),
+			color: 'blue',
+		});
 	} catch (error) {
 		console.error(`Failed to load ${label}:`, error);
-		return createBadgeResponse(
-			request,
-			JSON.stringify({
-				schemaVersion: 1,
-				label,
-				message: 'unavailable',
-				isError: true,
-			}),
-			'no-store',
-		);
+		return createTrafficResponse(request, {
+			schemaVersion: 1,
+			label,
+			message: 'unavailable',
+			isError: true,
+		}, 'no-store');
 	}
 };
 
