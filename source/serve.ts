@@ -4,16 +4,25 @@ import process from 'node:process';
 import app from './app.ts';
 import {defaultHandler} from './handlers.ts';
 
+const getRequestUrl = (target: string) => {
+	// Resolving against a base URL would treat a leading // as a host.
+	if (target.startsWith('/')) {
+		return `http://localhost${target}`;
+	}
+
+	const url = URL.parse(target);
+	if (url && ['http:', 'https:'].includes(url.protocol) && url.username === '' && url.password === '') {
+		return url.href;
+	}
+};
+
 const handleRequest = async (request: IncomingMessage, response: ServerResponse) => {
 	try {
 		// Node.js populates method and url on incoming server requests.
 		const method = request.method!;
-		const result = ['GET', 'HEAD'].includes(method)
-			? await app.fetch(
-				new Request(new URL(request.url!, 'http://localhost'), {
-					method,
-				}),
-			)
+		const url = getRequestUrl(request.url!);
+		const result = url !== undefined && ['GET', 'HEAD'].includes(method)
+			? await app.fetch(new Request(url, {method}))
 			: defaultHandler({method});
 		const body = await result.arrayBuffer();
 		response.writeHead(result.status, Object.fromEntries(result.headers));

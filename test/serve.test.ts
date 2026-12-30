@@ -152,8 +152,29 @@ await test('Node.js HTTP server', async (t: TestContext) => {
 		t.assert.strictEqual(head.body, '');
 	});
 
-	await t.test('missing icons and trailing slashes return 404', async (t: TestContext) => {
-		const cases = ['/nonexistent-icon', '/simpleicons/', '/a/b/c/d'].flatMap(path =>
+	await t.test('absolute URLs preserve the icon path and query', async (t: TestContext) => {
+		const path = '/simpleicons/009688?size=48';
+		const expected = await getResponse(path);
+		const absolute = await getResponse(`http://localhost${path}`);
+		t.assert.strictEqual(absolute.status, 200);
+		t.assert.strictEqual(absolute.body, expected.body);
+	});
+
+	await t.test('missing icons and unmatched request targets return 404', async (t: TestContext) => {
+		const paths = [
+			'/nonexistent-icon',
+			'/simpleicons/',
+			'/a/b/c/d',
+			'//',
+			'//009688',
+			'//simpleicons',
+			'//example.com/simpleicons',
+			'*',
+			'http://localhost:bad/simpleicons',
+			'http://user@localhost/simpleicons',
+			'ftp://localhost/simpleicons',
+		];
+		const cases = paths.flatMap(path =>
 			['GET', 'HEAD'].map(method => ({path, method})),
 		);
 		await Promise.all(cases.map(async ({path, method}) => {
